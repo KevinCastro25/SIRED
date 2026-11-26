@@ -331,3 +331,13 @@ VALUES
     ('gerencia@padel127.com', 'Valentina Ruiz (Directora Pádel 127)', 'admin_complejo', 'b2c3d4e5-f6a7-8b9c-0d1e-2f3a4b5c6d7e')
 ON CONFLICT (email) DO UPDATE
 SET rol = EXCLUDED.rol, complejo_id = EXCLUDED.complejo_id;
+
+-- ==============================================================================
+-- PERMISOS PARA API REST / REALTIME (SUPABASE)
+-- ==============================================================================
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated, service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
+
