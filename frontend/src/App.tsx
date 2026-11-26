@@ -7,6 +7,10 @@ import { AnalyticsCharts } from './components/AnalyticsCharts.tsx';
 import { NewBookingModal } from './components/NewBookingModal.tsx';
 import { NewComplejoModal } from './components/NewComplejoModal.tsx';
 import { LoginScreen } from './components/LoginScreen.tsx';
+import { WhatsAppVinculacionModal } from './components/WhatsAppVinculacionModal.tsx';
+import { ExclusionesBotModal } from './components/ExclusionesBotModal.tsx';
+import { BloquearHorarioModal } from './components/BloquearHorarioModal.tsx';
+import { DetalleReservaPopover } from './components/DetalleReservaPopover.tsx';
 import { Cancha, Reserva, Metricas, Complejo, PerfilUsuario } from './types.ts';
 import { supabase } from './config/supabase.ts';
 import { BrandLogo } from './components/BrandLogo.tsx';
@@ -20,6 +24,8 @@ import {
   IconPhone,
   IconCopy,
   IconCheck,
+  IconQrcode,
+  IconUserOff,
 } from '@tabler/icons-react';
 
 export function App() {
@@ -44,12 +50,36 @@ export function App() {
 
   const [modalTurnoAbierto, setModalTurnoAbierto] = useState(false);
   const [modalComplejoAbierto, setModalComplejoAbierto] = useState(false);
+  const [modalQrAbierto, setModalQrAbierto] = useState(false);
+  const [modalExclusionesAbierto, setModalExclusionesAbierto] = useState(false);
+  const [modalBloqueoAbierto, setModalBloqueoAbierto] = useState(false);
+  const [popoverReserva, setPopoverReserva] = useState<{
+    reserva: Reserva;
+    cancha: Cancha;
+    horaInicio: string;
+    horaFin: string;
+  } | null>(null);
+  const [whatsappConectado, setWhatsappConectado] = useState(false);
+  const [whatsappStatus, setWhatsappStatus] = useState<string>('DESCONECTADO');
   const [canchaSeleccionadaModal, setCanchaSeleccionadaModal] = useState<Cancha | undefined>();
   const [horaInicioModal, setHoraInicioModal] = useState<string | undefined>();
   const [horaFinModal, setHoraFinModal] = useState<string | undefined>();
   const [reservaExistenteModal, setReservaExistenteModal] = useState<Reserva | undefined>();
   const [actualizando, setActualizando] = useState(false);
   const [pestanaActiva, setPestanaActiva] = useState<'calendario' | 'metricas'>('calendario');
+
+  const consultarEstadoWhatsApp = async () => {
+    try {
+      const res = await fetch(`/api/baileys/status?_t=${Date.now()}`);
+      if (res.ok) {
+        const json = await res.json();
+        setWhatsappStatus(json.status || 'DESCONECTADO');
+        setWhatsappConectado(json.status === 'CONECTADO');
+      }
+    } catch {
+      // Backend aún no disponible
+    }
+  };
 
   // 1. Cargar lista de complejos / empresas con detección dinámica por slug en la URL
   const cargarComplejos = async () => {
@@ -144,9 +174,12 @@ export function App() {
     }
   };
 
-  // Carga inicial de empresas
+  // Carga inicial de empresas y estado WhatsApp QR
   useEffect(() => {
     cargarComplejos();
+    consultarEstadoWhatsApp();
+    const timer = setInterval(consultarEstadoWhatsApp, 30000);
+    return () => clearInterval(timer);
   }, []);
 
   // Escuchar navegación del historial del navegador (Atrás / Adelante)
@@ -267,10 +300,20 @@ export function App() {
     horaFin: string,
     reservaExistente?: Reserva
   ) => {
+    if (reservaExistente) {
+      setPopoverReserva({
+        reserva: reservaExistente,
+        cancha,
+        horaInicio,
+        horaFin,
+      });
+      return;
+    }
+
     setCanchaSeleccionadaModal(cancha);
     setHoraInicioModal(horaInicio);
     setHoraFinModal(horaFin);
-    setReservaExistenteModal(reservaExistente);
+    setReservaExistenteModal(undefined);
     setModalTurnoAbierto(true);
   };
 
@@ -465,7 +508,38 @@ export function App() {
           </nav>
 
           {/* Acciones y Perfil */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            {/* Botón Vincular Bot WhatsApp QR */}
+            <button
+              onClick={() => setModalQrAbierto(true)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl border transition shadow-2xs ${
+                whatsappConectado
+                  ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                  : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+              }`}
+              title="Vincular o revisar estado del Bot WhatsApp (Código QR)"
+            >
+              <span
+                className={`w-2 h-2 rounded-full animate-pulse ${
+                  whatsappConectado ? 'bg-emerald-500' : 'bg-amber-500'
+                }`}
+              />
+              <IconQrcode className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">
+                {whatsappConectado ? 'WhatsApp QR' : 'Vincular QR'}
+              </span>
+            </button>
+
+            {/* Botón Exclusiones del Bot */}
+            <button
+              onClick={() => setModalExclusionesAbierto(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold rounded-xl transition shadow-2xs"
+              title="Números excluidos del bot (atención manual)"
+            >
+              <IconUserOff className="w-3.5 h-3.5 text-amber-700" />
+              <span className="hidden xl:inline">Exclusiones</span>
+            </button>
+
             {esSuperAdmin && (
               <button
                 onClick={() => setModalComplejoAbierto(true)}
@@ -590,6 +664,7 @@ export function App() {
                   tipoNegocio={complejoActivo?.tipo_negocio}
                   onCambiarFecha={setFechaSeleccionada}
                   onSeleccionarTurno={handleSeleccionarTurno}
+                  onAbrirBloqueo={() => setModalBloqueoAbierto(true)}
                 />
               ) : (
                 <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-3 shadow-sm">
@@ -614,7 +689,13 @@ export function App() {
               transition={{ duration: 0.15 }}
               className="space-y-6"
             >
-              <MetricCards metricas={metricasFiltradas} periodo={periodoMetricas} />
+              <MetricCards
+                metricas={metricasFiltradas}
+                periodo={periodoMetricas}
+                whatsappConectado={whatsappConectado}
+                whatsappStatus={whatsappStatus}
+                onAbrirQr={() => setModalQrAbierto(true)}
+              />
 
               <AnalyticsCharts
                 canchas={canchas}
@@ -645,6 +726,49 @@ export function App() {
         onComplejoCreado={(nuevo) => {
           setComplejos((prev) => [...prev, nuevo]);
           setComplejoActualId(nuevo.id);
+        }}
+      />
+
+      <WhatsAppVinculacionModal
+        isOpen={modalQrAbierto}
+        onClose={() => {
+          setModalQrAbierto(false);
+          consultarEstadoWhatsApp();
+        }}
+        onStatusChange={(conectado, st) => {
+          setWhatsappConectado(conectado);
+          if (st) setWhatsappStatus(st);
+        }}
+      />
+
+      <ExclusionesBotModal
+        isOpen={modalExclusionesAbierto}
+        onClose={() => setModalExclusionesAbierto(false)}
+      />
+
+      <BloquearHorarioModal
+        isOpen={modalBloqueoAbierto}
+        onClose={() => setModalBloqueoAbierto(false)}
+        canchas={canchas}
+        fechaPorDefecto={fechaSeleccionada}
+        complejoId={complejoActualId}
+        onBloqueoCreado={() => cargarDatos()}
+      />
+
+      <DetalleReservaPopover
+        isOpen={Boolean(popoverReserva)}
+        reserva={popoverReserva?.reserva || null}
+        cancha={popoverReserva?.cancha}
+        onClose={() => setPopoverReserva(null)}
+        onActualizado={() => cargarDatos()}
+        onAbrirDetalleCompleto={() => {
+          if (!popoverReserva) return;
+          setCanchaSeleccionadaModal(popoverReserva.cancha);
+          setHoraInicioModal(popoverReserva.horaInicio);
+          setHoraFinModal(popoverReserva.horaFin);
+          setReservaExistenteModal(popoverReserva.reserva);
+          setPopoverReserva(null);
+          setModalTurnoAbierto(true);
         }}
       />
     </div>

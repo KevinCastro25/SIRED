@@ -1,5 +1,6 @@
 import { supabase } from '../config/supabase.js';
 import axios from 'axios';
+import { BaileysService } from './baileysService.js';
 
 export class ReminderService {
   /**
@@ -145,6 +146,17 @@ export class ReminderService {
     let cleanPhone = to.replace(/\D/g, '');
     if (cleanPhone.length === 10 && cleanPhone.startsWith('3')) {
       cleanPhone = `57${cleanPhone}`;
+    }
+
+    // 1. Intentar envío vía Baileys QR si está conectado
+    try {
+      const enviadoBaileys = await BaileysService.enviarMensajeDirecto(cleanPhone, message);
+      if (enviadoBaileys) {
+        console.log(`✅ [RECORDATORIO BAILEYS ENVIADO a ${cleanPhone}]`);
+        return;
+      }
+    } catch (e) {
+      console.warn('[Recordatorios] Error enviando por Baileys, intentando fallback Meta:', e);
     }
 
     const token = tokenOverride || process.env.WHATSAPP_TOKEN;

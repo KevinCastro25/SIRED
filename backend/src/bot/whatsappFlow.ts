@@ -63,7 +63,8 @@ export class WhatsAppFlow {
     nombrePush?: string,
     complejoDirecto?: Complejo,
     mediaId?: string,
-    mediaType?: string
+    mediaType?: string,
+    directBuffer?: Buffer
   ): Promise<BotResponse> {
     try {
       const ahora = Date.now();
@@ -85,7 +86,7 @@ export class WhatsAppFlow {
       }
 
       // Detección inteligente de consultas libres (FAQ) y derivación a asesor humano
-      if (!mediaId && (AIReceptionistService.esSolicitudHumano(input) || AIReceptionistService.esPreguntaFrecuente(input))) {
+      if (!mediaId && !directBuffer && (AIReceptionistService.esSolicitudHumano(input) || AIReceptionistService.esPreguntaFrecuente(input))) {
         const consulta = await AIReceptionistService.responderConsulta(texto, complejo);
         if (consulta.esPreguntaOAtencion && consulta.respuestaTexto) {
           return { texto: consulta.respuestaTexto };
@@ -94,12 +95,13 @@ export class WhatsAppFlow {
 
       // 1. FLUJO ESPECIAL PARA NEGOCIOS DE PEDIDOS Y DOMICILIOS (GRANIZA2KL)
       if (complejo.tipo_negocio === 'pedidos' || complejo.slug === 'graniza2kl') {
-        return await this.manejarFlujoPedidos(telefono, texto, input, session, complejo, nombrePush, mediaId, mediaType);
+        return await this.manejarFlujoPedidos(telefono, texto, input, session, complejo, nombrePush, mediaId, mediaType, directBuffer);
       }
 
       // 2. COMPRENSIÓN NATURAL DE CONTEXTO GLOBAL (Primer mensaje, segundo mensaje o en cualquier paso)
       const esComandoSistema = input.startsWith('cancha_') ||
         input.startsWith('fecha_') ||
+        input.startsWith('fecha') ||
         input.startsWith('hora_') ||
         input.startsWith('hora2_') ||
         input === 'contacto_asesor' ||
@@ -109,7 +111,7 @@ export class WhatsAppFlow {
 
       const esSoloSaludo = ['hola', 'buenas', 'buen dia', 'buenos dias', 'buenas tardes'].includes(input);
 
-      if (!mediaId && !esComandoSistema && !esSoloSaludo) {
+      if (!mediaId && !directBuffer && !esComandoSistema && !esSoloSaludo) {
         if (!session.canchasDisponibles || session.canchasDisponibles.length === 0) {
           session.canchasDisponibles = await BookingService.getCanchas(complejo.id);
         }
@@ -143,7 +145,7 @@ export class WhatsAppFlow {
           return await this.manejarSeleccionHora(input, session, telefono, complejo);
 
         case 'ESPERA_PAGO':
-          return await this.manejarEsperaPago(input, session, complejo, mediaId, mediaType);
+          return await this.manejarEsperaPago(input, session, complejo, mediaId, mediaType, directBuffer);
 
         default:
           session.paso = 'INICIO';
@@ -936,7 +938,8 @@ export class WhatsAppFlow {
     session: UserSession,
     complejo: Complejo,
     mediaId?: string,
-    mediaType?: string
+    mediaType?: string,
+    directBuffer?: Buffer
   ): Promise<BotResponse> {
     if (!session.reservaId) {
       session.paso = 'INICIO';
@@ -949,8 +952,10 @@ export class WhatsAppFlow {
     // ==============================================================================
     // CASO 1: EL CLIENTE ENVIÓ UNA IMAGEN (COMPROBANTE MULTIMEDIA -> OPCIÓN B CON IA)
     // ==============================================================================
-    if (mediaId) {
-      const mediaDescargado = await ReceiptVerificationService.descargarImagenMeta(mediaId, complejo.whatsapp_token);
+    if (mediaId || directBuffer) {
+      const mediaDescargado = directBuffer
+        ? { buffer: directBuffer, mimeType: mediaType || 'image/jpeg' }
+        : await ReceiptVerificationService.descargarImagenMeta(mediaId!, complejo.whatsapp_token);
 
       if (mediaDescargado) {
         const analisis = await ReceiptVerificationService.analizarComprobante(
@@ -1021,7 +1026,7 @@ export class WhatsAppFlow {
         // 1.3 IA CON BAJA CONFIANZA O SIN API KEY -> FALLBACK ELEGANTE A OPCIÓN A (VISOR ADMIN)
         await supabase
           .from('reservas')
-          .update({ notas: `Comprobante recibido vía WhatsApp (Media ID: ${mediaId}). Pendiente de aprobación manual en visor.` })
+          .update({ notas: `Comprobante recibido vía WhatsApp (${mediaId ? `Media ID: ${mediaId}` : 'Baileys QR'}). Pendiente de aprobación manual en visor.` })
           .eq('id', session.reservaId);
 
         return {
@@ -1058,13 +1063,14 @@ export class WhatsAppFlow {
     complejo: Complejo,
     nombrePush?: string,
     mediaId?: string,
-    mediaType?: string
+    mediaType?: string,
+    directBuffer?: Buffer
   ): Promise<BotResponse> {
     const cliente = await BookingService.getOrCreateCliente(telefono, nombrePush);
 
     // 1. Si está esperando comprobante de pago y envió una imagen
-    if (session.paso === 'ESPERA_PAGO' && mediaId) {
-      const resPago = await this.manejarEsperaPago(input, session, complejo, mediaId, mediaType);
+    if (session.paso === 'ESPERA_PAGO' && (mediaId || directBuffer)) {
+      const resPago = await this.manejarEsperaPago(input, session, complejo, mediaId, mediaType, directBuffer);
       if (resPago.texto.includes('¡PAGO AUDITADO') || resPago.texto.includes('APROBADO POR IA')) {
         const direccion = session.pedidoInfo?.direccion || 'tu dirección';
         return {

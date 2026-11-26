@@ -7,6 +7,8 @@ import { WhatsAppFlow, BotResponse } from './bot/whatsappFlow.js';
 import { ReminderService } from './services/reminderService.js';
 import { BookingService } from './services/bookingService.js';
 import { AIReceptionistService } from './services/aiReceptionistService.js';
+import { BaileysService } from './services/baileysService.js';
+import { BotExclusionsService } from './services/botExclusionsService.js';
 
 dotenv.config();
 
@@ -133,6 +135,17 @@ async function enviarMensajeWhatsApp(
     cleanTo = `57${cleanTo}`;
   }
 
+  // 1. Intentar envío vía Baileys QR si el bot está conectado
+  try {
+    const enviadoPorBaileys = await BaileysService.enviarMensajeDirecto(cleanTo, message);
+    if (enviadoPorBaileys) {
+      console.log(`✅ [BAILEYS ENVIADO EXITOSAMENTE a ${cleanTo}]`);
+      return;
+    }
+  } catch (baileysErr) {
+    console.warn('[WhatsApp] Fallback a Meta API tras error en Baileys:', baileysErr);
+  }
+
   const token = customToken || process.env.WHATSAPP_TOKEN;
   const phoneId = customPhoneId || process.env.WHATSAPP_PHONE_NUMBER_ID;
 
@@ -219,6 +232,125 @@ async function enviarMensajeWhatsApp(
     }
   }
 }
+
+// ==============================================================================
+// 2B. WHATSAPP QR (BAILEYS) & EXCLUSIONES DEL BOT
+// ==============================================================================
+
+app.get('/api/baileys/status', (req: Request, res: Response) => {
+  const estado = BaileysService.getEstado();
+  res.json({
+    ...estado,
+    proveedor: 'baileys',
+  });
+});
+
+app.post('/api/baileys/relink', async (req: Request, res: Response) => {
+  try {
+    await BaileysService.desvincularYReiniciar();
+    res.json({ ok: true, mensaje: 'Sesión desvinculada. Generando nuevo código QR.' });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/baileys/reconnect', async (req: Request, res: Response) => {
+  try {
+    await BaileysService.reconectarSuave();
+    res.json({ ok: true, mensaje: 'Reconexión de WhatsApp iniciada.' });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.get(['/qr', '/api/baileys/qr'], (req: Request, res: Response) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(`<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SIRED · Vincular WhatsApp QR</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #f8fafc; color: #0f172a; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 16px; }
+    .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 24px; padding: 28px; max-width: 400px; width: 100%; text-align: center; box-shadow: 0 20px 40px -15px rgba(15,23,42,0.12); }
+    .badge { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; margin-bottom: 12px; }
+    .wait { background: #fef3c7; color: #92400e; }
+    .ok { background: #d1fae5; color: #065f46; }
+    .qr-box { border: 2px dashed #10b981; border-radius: 18px; padding: 14px; background: #f8fafc; margin: 16px 0; }
+    .qr-box img { width: 240px; height: 240px; border-radius: 10px; background: #fff; padding: 6px; }
+    p { font-size: 13px; color: #475569; line-height: 1.5; }
+    button { background: #059669; color: #fff; border: none; padding: 10px 16px; border-radius: 12px; font-weight: 700; cursor: pointer; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2 style="margin:0 0 6px;">SIRED · Bot WhatsApp</h2>
+    <div id="status" class="badge wait">Consultando...</div>
+    <div id="content"><p>Cargando código QR...</p></div>
+    <button onclick="relink()">Generar Nuevo QR</button>
+  </div>
+  <script>
+    async function refresh() {
+      try {
+        const res = await fetch('/api/baileys/status?_t=' + Date.now());
+        const data = await res.json();
+        const st = document.getElementById('status');
+        const ct = document.getElementById('content');
+        if (data.status === 'CONECTADO') {
+          st.className = 'badge ok';
+          st.textContent = 'Conectado y Operativo';
+          ct.innerHTML = '<p><strong>✅ Bot conectado exitosamente.</strong><br/>Número: ' + (data.usuarioConectado || 'Activo') + '</p>';
+        } else if (data.status === 'ESPERANDO_QR' && data.qr) {
+          st.className = 'badge wait';
+          st.textContent = 'Esperando Escaneo';
+          ct.innerHTML = '<div class="qr-box"><img src="https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=' + encodeURIComponent(data.qr) + '" alt="QR WhatsApp" /></div><p>Abre WhatsApp > Dispositivos vinculados > Vincular un dispositivo.</p>';
+        } else {
+          st.className = 'badge wait';
+          st.textContent = data.status || 'Conectando...';
+          ct.innerHTML = '<p>Generando nuevo QR, espera unos segundos...</p>';
+        }
+      } catch (e) {}
+    }
+    async function relink() {
+      await fetch('/api/baileys/relink', { method: 'POST' });
+      setTimeout(refresh, 1500);
+    }
+    refresh();
+    setInterval(refresh, 3500);
+  </script>
+</body>
+</html>`);
+});
+
+app.get('/api/bot/exclusiones', async (req: Request, res: Response) => {
+  try {
+    const exclusiones = await BotExclusionsService.getExclusiones();
+    res.json(exclusiones);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/bot/exclusiones', async (req: Request, res: Response) => {
+  try {
+    const { telefono, nombre, motivo } = req.body;
+    const item = await BotExclusionsService.agregarExclusion(telefono, nombre, motivo);
+    res.status(201).json(item);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+app.delete('/api/bot/exclusiones/:telefono', async (req: Request, res: Response) => {
+  try {
+    const tel = Array.isArray(req.params.telefono) ? req.params.telefono[0] : req.params.telefono;
+    await BotExclusionsService.eliminarExclusion(tel);
+    res.json({ ok: true });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
 
 // ==============================================================================
 // 3. SIMULADOR CONVERSACIONAL DE WHATSAPP (SOPORTA SELECCIÓN DE EMPRESA)
@@ -349,22 +481,125 @@ app.get('/api/reservas', async (req: Request, res: Response) => {
   res.json(data);
 });
 
+// Crear reserva manual desde el Visor Web
+app.post('/api/reservas', async (req: Request, res: Response) => {
+  try {
+    const { cancha_id, fecha_inicio, fecha_fin, nombre, telefono } = req.body;
+    if (!cancha_id || !fecha_inicio || !fecha_fin) {
+      return res.status(400).json({ error: 'cancha_id, fecha_inicio y fecha_fin son obligatorios' });
+    }
+
+    const { data: cancha, error: errCancha } = await supabase
+      .from('canchas')
+      .select('*')
+      .eq('id', cancha_id)
+      .single();
+
+    if (errCancha || !cancha) {
+      return res.status(404).json({ error: 'Escenario no encontrado' });
+    }
+
+    let cleanPhone = String(telefono || '573000000000').replace(/\D/g, '');
+    if (cleanPhone.length === 10 && cleanPhone.startsWith('3')) {
+      cleanPhone = `57${cleanPhone}`;
+    }
+
+    const cliente = await BookingService.getOrCreateCliente(cleanPhone, nombre || 'Reserva Manual');
+
+    const horaInicioNum = parseInt(String(fecha_inicio).split('T')[1]?.slice(0, 2) || '12', 10);
+    const horasDuracion = Math.max(
+      1,
+      Math.round((new Date(fecha_fin).getTime() - new Date(fecha_inicio).getTime()) / (60 * 60 * 1000))
+    );
+    const tarifaHora = horaInicioNum >= 18 ? Number(cancha.precio_pico || 0) : Number(cancha.precio_estandar || 0);
+    const valorTotal = tarifaHora * horasDuracion;
+
+    const { data: reserva, error } = await supabase
+      .from('reservas')
+      .insert({
+        cancha_id,
+        cliente_id: cliente.id,
+        fecha_inicio,
+        fecha_fin,
+        estado: 'confirmada',
+        valor_total: valorTotal,
+        valor_anticipo_requerido: 0,
+        notas: `Reserva manual registrada en visor (${nombre || 'Cliente Directo'})`,
+      })
+      .select('*, canchas(*), clientes(*)')
+      .single();
+
+    if (error) {
+      if (error.code === '23P01') {
+        return res.status(409).json({ error: 'Ya existe una reserva o bloqueo en esa franja horaria.' });
+      }
+      throw error;
+    }
+
+    res.status(201).json(reserva);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // Bloquear Franja Horaria (Mantenimiento, torneo, lluvia)
 app.post('/api/bloqueos', async (req: Request, res: Response) => {
-  const { cancha_id, fecha_inicio, fecha_fin, motivo } = req.body;
+  try {
+    const { cancha_id, complejo_id, fecha_inicio, fecha_fin, motivo } = req.body;
+    const motivoFinal = motivo || 'Mantenimiento preventivo';
 
-  const { data, error } = await supabase
-    .from('bloqueos_horario')
-    .insert({
-      cancha_id,
+    let targetCanchasIds: string[] = [];
+    if (cancha_id === 'TODAS' && complejo_id) {
+      const canchas = await BookingService.getCanchas(complejo_id);
+      targetCanchasIds = canchas.map((c) => c.id);
+    } else if (cancha_id) {
+      targetCanchasIds = [cancha_id];
+    }
+
+    if (targetCanchasIds.length === 0) {
+      return res.status(400).json({ error: 'No se encontraron escenarios para bloquear' });
+    }
+
+    const bloqueosPayload = targetCanchasIds.map((id) => ({
+      cancha_id: id,
       fecha_inicio,
       fecha_fin,
-      motivo: motivo || 'Mantenimiento preventivo',
-    })
-    .select();
+      motivo: motivoFinal,
+    }));
 
-  if (error) return res.status(500).json({ error: error.message });
-  res.status(201).json(data);
+    const { data, error } = await supabase
+      .from('bloqueos_horario')
+      .insert(bloqueosPayload)
+      .select();
+
+    if (error) throw error;
+
+    // Reflejar inmediatamente el bloqueo en la tabla reservas para que aparezca en el calendario
+    const reservasBloqueoPayload = targetCanchasIds.map((id) => ({
+      cancha_id: id,
+      fecha_inicio,
+      fecha_fin,
+      estado: 'bloqueada',
+      valor_total: 0,
+      valor_anticipo_requerido: 0,
+      notas: motivoFinal,
+    }));
+
+    const { error: errReservaBloqueo } = await supabase
+      .from('reservas')
+      .insert(reservasBloqueoPayload);
+
+    if (errReservaBloqueo) {
+      if (errReservaBloqueo.code === '23P01') {
+        return res.status(409).json({ error: 'Existe un turno o bloqueo previo en ese horario.' });
+      }
+      throw errReservaBloqueo;
+    }
+
+    res.status(201).json(data);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
 });
 
 // Actualizar estado de una reserva
@@ -690,8 +925,13 @@ app.post('/api/cron/recordatorios', async (req: Request, res: Response) => {
 app.listen(PORT, () => {
   console.log(`🚀 Servidor ejecutándose en http://localhost:${PORT}`);
   console.log(`📡 Webhook WhatsApp listo en: http://localhost:${PORT}/webhook`);
+  console.log(`📱 Vinculación QR Baileys lista en: http://localhost:${PORT}/qr`);
   console.log(`💬 Simulador del Bot listo en: POST http://localhost:${PORT}/api/bot/simulate`);
   console.log(`⏰ Cron Recordatorios listo en: POST http://localhost:${PORT}/api/cron/recordatorios`);
+
+  BaileysService.iniciar().catch((err) => {
+    console.error('Error iniciando BaileysService:', err);
+  });
 
   setInterval(async () => {
     try {

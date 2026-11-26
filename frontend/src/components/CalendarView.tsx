@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Cancha, Reserva } from '../types.ts';
 import {
   IconCheck,
@@ -10,6 +10,7 @@ import {
   IconChevronRight,
   IconCalendar,
   IconSparkles,
+  IconChevronDown,
 } from '@tabler/icons-react';
 
 interface Props {
@@ -19,7 +20,15 @@ interface Props {
   tipoNegocio?: string;
   onCambiarFecha: (fecha: string) => void;
   onSeleccionarTurno: (cancha: Cancha, horaInicio: string, horaFin: string, reservaExistente?: Reserva) => void;
+  onAbrirBloqueo?: () => void;
 }
+
+const MESES_ES = [
+  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
+];
+
+const DIAS_CORTO = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 
 export const CalendarView: React.FC<Props> = ({
   canchas,
@@ -28,7 +37,26 @@ export const CalendarView: React.FC<Props> = ({
   tipoNegocio,
   onCambiarFecha,
   onSeleccionarTurno,
+  onAbrirBloqueo,
 }) => {
+  const [calendarioAbierto, setCalendarioAbierto] = useState(false);
+  const [mesVista, setMesVista] = useState<Date>(() => new Date(`${fechaSeleccionada}T12:00:00`));
+  const selectorRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setMesVista(new Date(`${fechaSeleccionada}T12:00:00`));
+  }, [fechaSeleccionada]);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (selectorRef.current && !selectorRef.current.contains(e.target as Node)) {
+        setCalendarioAbierto(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
   const horas = Array.from({ length: 16 }, (_, i) => {
     const h = i + 7;
     const inicio = `${h.toString().padStart(2, '0')}:00`;
@@ -37,89 +65,78 @@ export const CalendarView: React.FC<Props> = ({
   });
 
   const formatearFecha = (fechaStr: string) => {
-    const d = new Date(fechaStr + 'T00:00:00');
+    const d = new Date(fechaStr + 'T12:00:00');
     return d.toLocaleDateString('es-CO', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
   };
 
-  const moverDia = (dias: number) => {
-    const d = new Date(fechaSeleccionada + 'T00:00:00');
-    d.setDate(d.getDate() + dias);
-    onCambiarFecha(d.toISOString().split('T')[0]);
+  const formatearFechaCorta = (fechaStr: string) => {
+    const d = new Date(fechaStr + 'T12:00:00');
+    return d.toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' });
   };
 
-  const esHoy = fechaSeleccionada === new Date().toISOString().split('T')[0];
+  const moverDia = (dias: number) => {
+    const d = new Date(fechaSeleccionada + 'T12:00:00');
+    d.setDate(d.getDate() + dias);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    onCambiarFecha(`${y}-${m}-${day}`);
+  };
+
+  const hoyStr = (() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  })();
+  const esHoy = fechaSeleccionada === hoyStr;
+
+  const generarCeldasMes = () => {
+    const year = mesVista.getFullYear();
+    const month = mesVista.getMonth();
+    const primerDia = new Date(year, month, 1);
+    const ultimoDia = new Date(year, month + 1, 0);
+    const offsetLunes = (primerDia.getDay() + 6) % 7;
+
+    const celdas: Array<{ fechaStr: string; dia: number } | null> = [];
+    for (let i = 0; i < offsetLunes; i++) celdas.push(null);
+    for (let d = 1; d <= ultimoDia.getDate(); d++) {
+      const fechaStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      celdas.push({ fechaStr, dia: d });
+    }
+    return celdas;
+  };
 
   const getDeporteColor = (deporte: string) => {
     if (tipoNegocio === 'barberia') {
-      return {
-        bg: 'bg-amber-50',
-        text: 'text-amber-800',
-        border: 'border-amber-200',
-        badge: '💈 Puesto Barbero',
-      };
+      return { bg: 'bg-amber-50', text: 'text-amber-800', border: 'border-amber-200', badge: '💈 Puesto Barbero' };
     }
     if (tipoNegocio === 'belleza_unas') {
-      return {
-        bg: 'bg-pink-50',
-        text: 'text-pink-800',
-        border: 'border-pink-200',
-        badge: '💅 Estación Spa',
-      };
+      return { bg: 'bg-pink-50', text: 'text-pink-800', border: 'border-pink-200', badge: '💅 Estación Spa' };
     }
     if (tipoNegocio === 'salud' || tipoNegocio === 'consultorio') {
-      return {
-        bg: 'bg-teal-50',
-        text: 'text-teal-800',
-        border: 'border-teal-200',
-        badge: '🩺 Consultorio',
-      };
+      return { bg: 'bg-teal-50', text: 'text-teal-800', border: 'border-teal-200', badge: '🩺 Consultorio' };
     }
 
     switch (deporte) {
       case 'padel':
-        return {
-          bg: 'bg-sky-50',
-          text: 'text-sky-800',
-          border: 'border-sky-200',
-          badge: '🎾 Pádel',
-        };
+        return { bg: 'bg-sky-50', text: 'text-sky-800', border: 'border-sky-200', badge: '🎾 Pádel' };
       case 'futbol_8':
       case 'futbol_11':
-        return {
-          bg: 'bg-emerald-50',
-          text: 'text-emerald-800',
-          border: 'border-emerald-200',
-          badge: '⚽ Fútbol Grande',
-        };
+        return { bg: 'bg-emerald-50', text: 'text-emerald-800', border: 'border-emerald-200', badge: '⚽ Fútbol Grande' };
       case 'tenis':
-        return {
-          bg: 'bg-lime-50',
-          text: 'text-lime-800',
-          border: 'border-lime-200',
-          badge: '🎾 Tenis',
-        };
+        return { bg: 'bg-lime-50', text: 'text-lime-800', border: 'border-lime-200', badge: '🎾 Tenis' };
       case 'voley':
-        return {
-          bg: 'bg-amber-50',
-          text: 'text-amber-800',
-          border: 'border-amber-200',
-          badge: '🏐 Vóley Playa',
-        };
+        return { bg: 'bg-amber-50', text: 'text-amber-800', border: 'border-amber-200', badge: '🏐 Vóley Playa' };
       default:
-        return {
-          bg: 'bg-emerald-50',
-          text: 'text-emerald-800',
-          border: 'border-emerald-200',
-          badge: '⚽ Fútbol 5',
-        };
+        return { bg: 'bg-emerald-50', text: 'text-emerald-800', border: 'border-emerald-200', badge: '⚽ Fútbol 5' };
     }
   };
 
   return (
     <div className="bg-white rounded-2xl overflow-hidden shadow-sm flex flex-col border border-slate-200">
-      {/* Barra de Control de Fecha y Navegación Rápida */}
+      {/* Barra de Control de Fecha y Acciones Rápidas */}
       <div className="p-3.5 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Flechas Anterior / Hoy / Siguiente */}
           <div className="flex items-center bg-slate-100 rounded-xl p-0.5 border border-slate-200">
             <button
               onClick={() => moverDia(-1)}
@@ -129,7 +146,7 @@ export const CalendarView: React.FC<Props> = ({
               <IconChevronLeft className="w-4 h-4" />
             </button>
             <button
-              onClick={() => onCambiarFecha(new Date().toISOString().split('T')[0])}
+              onClick={() => onCambiarFecha(hoyStr)}
               className={`px-3 py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
                 esHoy
                   ? 'bg-emerald-600 text-white shadow-sm'
@@ -147,19 +164,92 @@ export const CalendarView: React.FC<Props> = ({
             </button>
           </div>
 
-          <div className="relative flex items-center">
-            <IconCalendar className="w-4 h-4 text-slate-500 absolute left-3 pointer-events-none" />
-            <input
-              type="date"
-              value={fechaSeleccionada}
-              onChange={(e) => onCambiarFecha(e.target.value)}
-              className="bg-slate-100 border border-slate-200 rounded-xl pl-9 pr-3 py-1 text-xs text-slate-800 font-semibold outline-none focus:bg-white focus:border-emerald-600 transition cursor-pointer"
-            />
+          {/* Selector de Fecha Estilizado */}
+          <div className="relative" ref={selectorRef}>
+            <button
+              type="button"
+              onClick={() => setCalendarioAbierto((v) => !v)}
+              className="flex items-center gap-2 bg-slate-50 hover:bg-white border border-slate-200 hover:border-emerald-500 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800 transition shadow-2xs"
+            >
+              <IconCalendar className="w-4 h-4 text-emerald-600" />
+              <span className="capitalize">{formatearFechaCorta(fechaSeleccionada)}</span>
+              <IconChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform ${calendarioAbierto ? 'rotate-180' : ''}`} />
+            </button>
+
+            {calendarioAbierto && (
+              <div className="absolute left-0 top-full mt-2 w-72 bg-white border border-slate-200 rounded-2xl shadow-xl p-3.5 z-40">
+                <div className="flex items-center justify-between mb-3">
+                  <button
+                    type="button"
+                    onClick={() => setMesVista(new Date(mesVista.getFullYear(), mesVista.getMonth() - 1, 1))}
+                    className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600"
+                  >
+                    <IconChevronLeft className="w-4 h-4" />
+                  </button>
+                  <span className="text-xs font-bold text-slate-900">
+                    {MESES_ES[mesVista.getMonth()]} {mesVista.getFullYear()}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMesVista(new Date(mesVista.getFullYear(), mesVista.getMonth() + 1, 1))}
+                    className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600"
+                  >
+                    <IconChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-slate-400 mb-1.5">
+                  {DIAS_CORTO.map((d, i) => (
+                    <span key={i}>{d}</span>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-7 gap-1 text-center">
+                  {generarCeldasMes().map((celda, idx) => {
+                    if (!celda) return <span key={idx} />;
+                    const esSel = celda.fechaStr === fechaSeleccionada;
+                    const esDiaHoy = celda.fechaStr === hoyStr;
+                    return (
+                      <button
+                        key={celda.fechaStr}
+                        type="button"
+                        onClick={() => {
+                          onCambiarFecha(celda.fechaStr);
+                          setCalendarioAbierto(false);
+                        }}
+                        className={`h-8 rounded-lg text-xs font-semibold transition ${
+                          esSel
+                            ? 'bg-emerald-600 text-white font-bold shadow-xs'
+                            : esDiaHoy
+                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        {celda.dia}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
+
+          {/* Botón Bloquear Horario */}
+          {onAbrirBloqueo && (
+            <button
+              type="button"
+              onClick={onAbrirBloqueo}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-xl text-xs font-bold transition shadow-2xs"
+              title="Bloquear una franja por mantenimiento o torneo"
+            >
+              <IconBan className="w-3.5 h-3.5 text-amber-700" />
+              <span>Bloquear Horario</span>
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-3">
-          <div className="hidden md:flex items-center gap-2 text-xs">
+          <div className="hidden xl:flex items-center gap-2 text-xs">
             <span className="flex items-center gap-1.5 text-slate-700 font-medium">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block" /> Confirmada
             </span>
@@ -177,7 +267,7 @@ export const CalendarView: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Grilla Horaria de Escenarios Deportivos */}
+      {/* Grilla Horaria de Escenarios */}
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-left">
           <thead>
@@ -208,18 +298,18 @@ export const CalendarView: React.FC<Props> = ({
           <tbody className="divide-y divide-slate-200">
             {horas.map((slot) => (
               <tr key={slot.inicio} className="hover:bg-slate-50/70 transition-colors">
-                {/* Eje de Horas */}
                 <td className="p-2.5 text-center border-r border-slate-200 text-xs font-mono font-bold text-slate-600 bg-slate-50 select-none">
                   {slot.inicio}
                 </td>
 
                 {canchas.map((cancha) => {
                   const reserva = reservas.find((r) => {
-                    if (r.cancha_id !== cancha.id) return false;
+                    if (r.cancha_id !== cancha.id || r.estado === 'cancelada') return false;
                     const rFecha = r.fecha_inicio.split('T')[0];
                     if (rFecha !== fechaSeleccionada) return false;
-                    const rHora = r.fecha_inicio.split('T')[1].slice(0, 5);
-                    return rHora === slot.inicio && r.estado !== 'cancelada';
+                    const rHoraIni = r.fecha_inicio.split('T')[1]?.slice(0, 5) || '';
+                    const rHoraFin = r.fecha_fin.split('T')[1]?.slice(0, 5) || '';
+                    return rHoraIni <= slot.inicio && slot.inicio < rHoraFin;
                   });
 
                   if (reserva) {
@@ -242,7 +332,7 @@ export const CalendarView: React.FC<Props> = ({
                               ? tieneAlerta
                                 ? 'bg-rose-50 border-rose-300 text-rose-950 hover:bg-rose-100/70'
                                 : 'bg-amber-50 border-amber-300 text-amber-950 hover:bg-amber-100/70'
-                              : 'diagonal-stripes border-slate-300 text-slate-700'
+                              : 'diagonal-stripes border-slate-300 text-slate-700 hover:border-slate-400'
                           }`}
                         >
                           <div className="flex items-center justify-between font-bold mb-1">
@@ -252,8 +342,8 @@ export const CalendarView: React.FC<Props> = ({
                                 <IconClock className={`w-4 h-4 ${tieneAlerta ? 'text-rose-600' : 'text-amber-600'} stroke-[2.5]`} />
                               )}
                               {esBloqueo && <IconBan className="w-4 h-4 text-slate-500 stroke-[2.5]" />}
-                              
-                              <span className={tieneAlerta ? 'text-rose-800 font-black' : esConfirmada ? 'text-emerald-900 font-bold' : 'text-amber-900 font-bold'}>
+
+                              <span className={tieneAlerta ? 'text-rose-800 font-black' : esConfirmada ? 'text-emerald-900 font-bold' : esPendiente ? 'text-amber-900 font-bold' : 'text-slate-700 font-bold'}>
                                 {esConfirmada
                                   ? 'CONFIRMADA'
                                   : esPendiente
@@ -264,16 +354,20 @@ export const CalendarView: React.FC<Props> = ({
                               </span>
                             </span>
                             <span className="font-mono text-[11px] font-bold text-slate-800 bg-white px-2 py-0.5 rounded-md border border-slate-200 shadow-2xs">
-                              ${(reserva.valor_total / 1000).toFixed(0)}k
+                              {esBloqueo ? 'CERRADA' : `$${(reserva.valor_total / 1000).toFixed(0)}k`}
                             </span>
                           </div>
 
                           <div className="space-y-0.5 text-[11px]">
                             <p className="flex items-center gap-1 font-semibold text-slate-900 truncate">
                               <IconUser className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                              <span className="truncate">{reserva.clientes?.nombre || 'Reserva Directa'}</span>
+                              <span className="truncate">
+                                {esBloqueo
+                                  ? reserva.notas || 'Mantenimiento / Evento'
+                                  : reserva.clientes?.nombre || 'Reserva Directa'}
+                              </span>
                             </p>
-                            {reserva.clientes?.telefono_wa && (
+                            {!esBloqueo && reserva.clientes?.telefono_wa && (
                               <p className="flex items-center gap-1 text-slate-600 text-[10px] font-mono">
                                 <IconPhone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                                 <span>{reserva.clientes.telefono_wa}</span>

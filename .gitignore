@@ -8,6 +8,9 @@ dist/
 .env.local
 .env.*.local
 backend/.env
+backend/baileys_auth_info/
+backend/data/bot_exclusiones.json
+frontend/.env
 CREDENCIALES_Y_LINKS.txt
 
 # Logs
