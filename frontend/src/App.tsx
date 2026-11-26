@@ -11,6 +11,7 @@ import { WhatsAppVinculacionModal } from './components/WhatsAppVinculacionModal.
 import { ExclusionesBotModal } from './components/ExclusionesBotModal.tsx';
 import { BloquearHorarioModal } from './components/BloquearHorarioModal.tsx';
 import { DetalleReservaPopover } from './components/DetalleReservaPopover.tsx';
+import { ConfiguracionNegocioModal } from './components/ConfiguracionNegocioModal.tsx';
 import { Cancha, Reserva, Metricas, Complejo, PerfilUsuario } from './types.ts';
 import { supabase } from './config/supabase.ts';
 import { BrandLogo } from './components/BrandLogo.tsx';
@@ -26,6 +27,7 @@ import {
   IconCheck,
   IconQrcode,
   IconUserOff,
+  IconSettings,
 } from '@tabler/icons-react';
 
 export function App() {
@@ -53,6 +55,7 @@ export function App() {
   const [modalQrAbierto, setModalQrAbierto] = useState(false);
   const [modalExclusionesAbierto, setModalExclusionesAbierto] = useState(false);
   const [modalBloqueoAbierto, setModalBloqueoAbierto] = useState(false);
+  const [modalConfigAbierto, setModalConfigAbierto] = useState(false);
   const [popoverReserva, setPopoverReserva] = useState<{
     reserva: Reserva;
     cancha: Cancha;
@@ -540,6 +543,16 @@ export function App() {
               <span className="hidden xl:inline">Exclusiones</span>
             </button>
 
+            {/* Botón Configuración del Negocio */}
+            <button
+              onClick={() => setModalConfigAbierto(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold rounded-xl transition shadow-2xs"
+              title="Configuración del negocio, horarios, pagos y FAQ"
+            >
+              <IconSettings className="w-3.5 h-3.5 text-slate-600" />
+              <span className="hidden xl:inline">Configuración</span>
+            </button>
+
             {esSuperAdmin && (
               <button
                 onClick={() => setModalComplejoAbierto(true)}
@@ -769,6 +782,17 @@ export function App() {
           setReservaExistenteModal(popoverReserva.reserva);
           setPopoverReserva(null);
           setModalTurnoAbierto(true);
+        }}
+      />
+
+      <ConfiguracionNegocioModal
+        isOpen={modalConfigAbierto}
+        onClose={() => setModalConfigAbierto(false)}
+        complejo={complejoActivo}
+        onGuardado={(actualizado) => {
+          setComplejos((prev) =>
+            prev.map((c) => (c.id === actualizado.id ? { ...c, ...actualizado } : c))
+          );
         }}
       />
     </div>

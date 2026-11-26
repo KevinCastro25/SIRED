@@ -51,6 +51,9 @@ export interface Complejo {
   nequi_numero?: string;
   daviplata_numero?: string;
   titular_cuenta?: string;
+  porcentaje_anticipo_minimo?: number;
+  informacion_faq?: string;
+  telefono_admin?: string;
 }
 
 export interface Metricas {
